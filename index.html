@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mr Whippy Tracker NZ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;1,400&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --red: #D94F3A;
+    --red-light: #F7EAE7;
+    --cream: #FDF6EE;
+    --brown: #2C1A0E;
+    --brown-mid: #5A3820;
+    --brown-light: #A07850;
+    --green: #3A7D44;
+    --green-light: #E8F5EA;
+    --amber: #E8A020;
+    --border: rgba(44,26,14,0.12);
+    --shadow: 0 2px 12px rgba(44,26,14,0.1);
+  }
+
+  html, body { height: 100%; font-family: 'DM Sans', sans-serif; background: var(--cream); color: var(--brown); overflow: hidden; }
+
+  /* Layout */
+  .app { display: grid; grid-template-columns: 340px 1fr; grid-template-rows: 60px 1fr; height: 100vh; }
+
+  /* Header */
+  header {
+    grid-column: 1 / -1;
+    background: var(--brown);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px;
+    border-bottom: 3px solid var(--red);
+  }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-icon { font-size: 26px; line-height: 1; }
+  .logo-text { font-family: 'Fraunces', serif; font-size: 20px; color: #FDF6EE; letter-spacing: -0.02em; }
+  .logo-text span { color: var(--red); font-style: italic; }
+  .header-right { display: flex; align-items: center; gap: 10px; }
+  .driver-btn {
+    background: var(--red); color: white; border: none; border-radius: 20px;
+    padding: 6px 14px; font-size: 12px; font-family: 'DM Sans', sans-serif;
+    font-weight: 500; cursor: pointer; transition: opacity 0.15s;
+  }
+  .driver-btn:hover { opacity: 0.85; }
+  .nz-badge { font-size: 11px; color: rgba(253,246,238,0.5); }
+
+  /* Sidebar */
+  aside {
+    background: var(--cream);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+
+  .search-wrap { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .search-input {
+    width: 100%; padding: 9px 12px;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: white; font-family: 'DM Sans', sans-serif;
+    font-size: 13px; color: var(--brown);
+    outline: none; transition: border 0.15s;
+  }
+  .search-input:focus { border-color: var(--red); }
+
+  .filter-row { display: flex; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .filter-chip {
+    font-size: 11px; font-weight: 500; padding: 4px 10px;
+    border-radius: 20px; border: 1px solid var(--border);
+    background: white; color: var(--brown-mid); cursor: pointer;
+    transition: all 0.15s; white-space: nowrap;
+  }
+  .filter-chip.active { background: var(--red); color: white; border-color: var(--red); }
+
+  .truck-list { flex: 1; overflow-y: auto; padding: 8px 0; }
+
+  .truck-item {
+    padding: 12px 16px; cursor: pointer; border-bottom: 1px solid var(--border);
+    transition: background 0.1s; display: flex; gap: 12px; align-items: flex-start;
+  }
+  .truck-item:hover { background: rgba(217,79,58,0.04); }
+  .truck-item.selected { background: var(--red-light); border-left: 3px solid var(--red); }
+
+  .truck-avatar {
+    width: 42px; height: 42px; border-radius: 10px;
+    background: var(--red); display: flex; align-items: center;
+    justify-content: center; font-size: 22px; flex-shrink: 0;
+    position: relative;
+  }
+  .live-dot {
+    position: absolute; bottom: -2px; right: -2px;
+    width: 10px; height: 10px; background: var(--green);
+    border-radius: 50%; border: 2px solid var(--cream);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.6; transform: scale(0.85); }
+  }
+
+  .truck-details { flex: 1; min-width: 0; }
+  .truck-name { font-size: 14px; font-weight: 500; color: var(--brown); margin-bottom: 3px; }
+  .truck-sub { font-size: 12px; color: var(--brown-light); margin-bottom: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .truck-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tag { font-size: 10px; padding: 2px 7px; border-radius: 10px; font-weight: 500; }
+  .tag-live { background: var(--green-light); color: var(--green); }
+  .tag-away { background: #f0f0ee; color: var(--brown-light); }
+  .tag-dist { background: #FFF8E6; color: #8B6020; }
+
+  .sidebar-footer { padding: 12px 16px; border-top: 1px solid var(--border); font-size: 11px; color: var(--brown-light); text-align: center; }
+
+  /* Map */
+  #map { width: 100%; height: 100%; }
+
+  /* Info panel */
+  .info-panel {
+    position: absolute; bottom: 20px; right: 20px; z-index: 1000;
+    background: white; border-radius: 14px; padding: 16px 18px;
+    border: 1px solid var(--border); box-shadow: var(--shadow);
+    min-width: 260px; max-width: 300px;
+    transform: translateY(20px); opacity: 0;
+    transition: all 0.25s ease; pointer-events: none;
+  }
+  .info-panel.show { transform: translateY(0); opacity: 1; pointer-events: all; }
+  .info-panel-header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .info-panel-icon { font-size: 28px; }
+  .info-panel-title { font-family: 'Fraunces', serif; font-size: 17px; color: var(--brown); font-weight: 600; }
+  .info-panel-status { font-size: 12px; color: var(--green); font-weight: 500; }
+  .info-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .info-row:last-of-type { border-bottom: none; }
+  .info-label { color: var(--brown-light); }
+  .info-val { font-weight: 500; color: var(--brown); }
+  .info-actions { display: flex; gap: 8px; margin-top: 12px; }
+  .btn-primary { flex: 1; background: var(--red); color: white; border: none; border-radius: 8px; padding: 8px; font-size: 13px; font-family: 'DM Sans', sans-serif; font-weight: 500; cursor: pointer; }
+  .btn-secondary { flex: 1; background: white; color: var(--brown); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 13px; font-family: 'DM Sans', sans-serif; cursor: pointer; }
+
+  /* Driver modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(44,26,14,0.5);
+    z-index: 2000; display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  }
+  .modal-backdrop.show { opacity: 1; pointer-events: all; }
+  .modal {
+    background: var(--cream); border-radius: 16px; padding: 24px;
+    width: 360px; max-width: 90vw;
+    transform: scale(0.95); transition: transform 0.2s;
+    border: 1px solid var(--border);
+  }
+  .modal-backdrop.show .modal { transform: scale(1); }
+  .modal-title { font-family: 'Fraunces', serif; font-size: 20px; color: var(--brown); margin-bottom: 4px; }
+  .modal-sub { font-size: 13px; color: var(--brown-light); margin-bottom: 20px; }
+  .form-group { margin-bottom: 14px; }
+  .form-label { font-size: 12px; font-weight: 500; color: var(--brown-mid); margin-bottom: 5px; display: block; }
+  .form-input {
+    width: 100%; padding: 9px 12px; border: 1px solid var(--border);
+    border-radius: 8px; font-family: 'DM Sans', sans-serif;
+    font-size: 13px; background: white; color: var(--brown);
+    outline: none;
+  }
+  .form-input:focus { border-color: var(--red); }
+  .modal-actions { display: flex; gap: 10px; margin-top: 20px; }
+  .gps-status { background: var(--green-light); color: var(--green); border-radius: 8px; padding: 10px 12px; font-size: 13px; font-weight: 500; margin-top: 12px; display: none; }
+  .gps-status.show { display: block; }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: var(--brown); color: var(--cream); border-radius: 20px;
+    padding: 10px 20px; font-size: 13px; z-index: 3000;
+    opacity: 0; transition: all 0.3s; pointer-events: none; white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Leaflet overrides */
+  .leaflet-popup-content-wrapper { border-radius: 10px; box-shadow: var(--shadow); font-family: 'DM Sans', sans-serif; }
+  .leaflet-popup-content { margin: 12px 16px; }
+
+  .map-wrap { position: relative; }
+  .stat-bar {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    z-index: 500; display: flex; gap: 8px;
+  }
+  .stat-pill {
+    background: white; border: 1px solid var(--border); border-radius: 20px;
+    padding: 5px 12px; font-size: 12px; font-weight: 500; color: var(--brown);
+    box-shadow: var(--shadow); white-space: nowrap;
+  }
+  .stat-pill .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  .dot-green { background: var(--green); }
+  .dot-amber { background: var(--amber); }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🍦</div>
+      <div class="logo-text">Mr Whippy <span>Tracker</span></div>
+    </div>
+    <div class="header-right">
+      <span class="nz-badge">🇳🇿 New Zealand</span>
+      <button class="driver-btn" onclick="openDriverModal()">🚚 Driver login</button>
+    </div>
+  </header>
+
+  <aside>
+    <div class="search-wrap">
+      <input class="search-input" type="text" placeholder="Search by suburb or city…" oninput="filterTrucks(this.value)">
+    </div>
+    <div class="filter-row">
+      <button class="filter-chip active" onclick="setFilter('all',this)">All</button>
+      <button class="filter-chip" onclick="setFilter('live',this)">🟢 Live now</button>
+      <button class="filter-chip" onclick="setFilter('close',this)">📍 Nearby</button>
+    </div>
+    <div class="truck-list" id="truckList"></div>
+    <div class="sidebar-footer" id="lastUpdate">Live GPS · updates every 30s</div>
+  </aside>
+
+  <div class="map-wrap" style="position:relative; overflow:hidden;">
+    <div id="map"></div>
+    <div class="stat-bar">
+      <div class="stat-pill"><span class="dot dot-green"></span><span id="liveCount">5</span> trucks live</div>
+      <div class="stat-pill"><span class="dot dot-amber"></span>Auckland · Wellington · Christchurch</div>
+    </div>
+    <div class="info-panel" id="infoPanel">
+      <div class="info-panel-header">
+        <div class="info-panel-icon" id="panelIcon">🍦</div>
+        <div>
+          <div class="info-panel-title" id="panelName">Truck name</div>
+          <div class="info-panel-status" id="panelStatus">● Live</div>
+        </div>
+      </div>
+      <div class="info-row"><span class="info-label">Location</span><span class="info-val" id="panelLoc">—</span></div>
+      <div class="info-row"><span class="info-label">Speed</span><span class="info-val" id="panelSpeed">—</span></div>
+      <div class="info-row"><span class="info-label">Last ping</span><span class="info-val" id="panelPing">—</span></div>
+      <div class="info-row"><span class="info-label">Operator</span><span class="info-val" id="panelOp">—</span></div>
+      <div class="info-actions">
+        <button class="btn-primary">🔔 Notify me</button>
+        <button class="btn-secondary" onclick="closePanel()">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Driver modal -->
+<div class="modal-backdrop" id="driverModal">
+  <div class="modal">
+    <div class="modal-title">Driver Dashboard</div>
+    <div class="modal-sub">Share your live location with customers</div>
+    <div class="form-group">
+      <label class="form-label">Truck name</label>
+      <input class="form-input" id="driverName" type="text" placeholder="e.g. Sunny's Whippy">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Driver PIN</label>
+      <input class="form-input" id="driverPin" type="password" placeholder="••••">
+    </div>
+    <div class="gps-status" id="gpsStatus">
+      📡 GPS broadcasting live — customers can see you!
+    </div>
+    <div class="modal-actions">
+      <button class="btn-primary" onclick="startBroadcast()">Go live 🟢</button>
+      <button class="btn-secondary" onclick="closeDriverModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const TRUCKS = [
+  {
+    id: 1, name: "Sunny's Whippy", operator: "Sunny Patel",
+    lat: -36.8485, lng: 174.7633, live: true, speed: "12 km/h",
+    area: "Ponsonby, Auckland", ping: "just now", icon: "🍦",
+    desc: "Ponsonby Rd near the park"
+  },
+  {
+    id: 2, name: "Kiwi Soft Serve", operator: "The Ngata Family",
+    lat: -36.8710, lng: 174.7680, live: true, speed: "0 km/h",
+    area: "Mt Eden, Auckland", ping: "1 min ago", icon: "🍦",
+    desc: "Parked at Mt Eden village"
+  },
+  {
+    id: 3, name: "Whippy Whanau", operator: "Te Aroha Ltd",
+    lat: -36.8600, lng: 174.7900, live: true, speed: "8 km/h",
+    area: "Remuera, Auckland", ping: "2 min ago", icon: "🍦",
+    desc: "Driving along Remuera Rd"
+  },
+  {
+    id: 4, name: "Cool Runnings", operator: "B. Tuilagi",
+    lat: -41.2865, lng: 174.7762, live: true, speed: "0 km/h",
+    area: "Te Aro, Wellington", ping: "just now", icon: "🍦",
+    desc: "Cuba St near the bucket fountain"
+  },
+  {
+    id: 5, name: "The Whipmaster", operator: "J. Alofa",
+    lat: -43.5321, lng: 172.6362, live: true, speed: "15 km/h",
+    area: "Riccarton, Christchurch", ping: "3 min ago", icon: "🍦",
+    desc: "Heading toward Hagley Park"
+  },
+  {
+    id: 6, name: "Northshore Creamy", operator: "K. Thompson",
+    lat: -36.7980, lng: 174.7550, live: false, speed: "—",
+    area: "Takapuna, Auckland", ping: "2h ago", icon: "🍦",
+    desc: "Last seen Takapuna Beach"
+  },
+];
+
+let selectedTruck = null;
+let activeFilter = 'all';
+let searchQuery = '';
+let markers = {};
+let map;
+
+function initMap() {
+  map = L.map('map', { zoomControl: true }).setView([-36.86, 174.77], 12);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap &copy; CartoDB',
+    maxZoom: 19
+  }).addTo(map);
+
+  TRUCKS.forEach(t => addMarker(t));
+  renderList();
+}
+
+function makeIcon(truck) {
+  const color = truck.live ? '#D94F3A' : '#A07850';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="44" viewBox="0 0 36 44">
+    <circle cx="18" cy="18" r="16" fill="${color}" stroke="white" stroke-width="2.5"/>
+    <text x="18" y="24" text-anchor="middle" font-size="16">🍦</text>
+    <polygon points="18,38 11,28 25,28" fill="${color}"/>
+  </svg>`;
+  return L.divIcon({
+    html: svg, className: '', iconSize: [36, 44], iconAnchor: [18, 44], popupAnchor: [0, -44]
+  });
+}
+
+function addMarker(truck) {
+  const m = L.marker([truck.lat, truck.lng], { icon: makeIcon(truck) }).addTo(map);
+  m.on('click', () => selectTruck(truck.id));
+  markers[truck.id] = m;
+}
+
+function selectTruck(id) {
+  const truck = TRUCKS.find(t => t.id === id);
+  if (!truck) return;
+  selectedTruck = id;
+
+  document.querySelectorAll('.truck-item').forEach(el => el.classList.remove('selected'));
+  const el = document.getElementById('truck-' + id);
+  if (el) { el.classList.add('selected'); el.scrollIntoView({ block: 'nearest' }); }
+
+  document.getElementById('panelIcon').textContent = truck.icon;
+  document.getElementById('panelName').textContent = truck.name;
+  document.getElementById('panelStatus').textContent = truck.live ? '● Live' : '○ Offline';
+  document.getElementById('panelStatus').style.color = truck.live ? 'var(--green)' : 'var(--brown-light)';
+  document.getElementById('panelLoc').textContent = truck.desc;
+  document.getElementById('panelSpeed').textContent = truck.speed;
+  document.getElementById('panelPing').textContent = truck.ping;
+  document.getElementById('panelOp').textContent = truck.operator;
+  document.getElementById('infoPanel').classList.add('show');
+
+  map.setView([truck.lat, truck.lng], 14, { animate: true });
+}
+
+function closePanel() {
+  document.getElementById('infoPanel').classList.remove('show');
+  document.querySelectorAll('.truck-item').forEach(el => el.classList.remove('selected'));
+  selectedTruck = null;
+}
+
+function renderList() {
+  const list = document.getElementById('truckList');
+  let trucks = TRUCKS.filter(t => {
+    const q = searchQuery.toLowerCase();
+    const matchQ = !q || t.name.toLowerCase().includes(q) || t.area.toLowerCase().includes(q);
+    const matchF = activeFilter === 'all' || (activeFilter === 'live' && t.live) || (activeFilter === 'close' && t.area.includes('Auckland'));
+    return matchQ && matchF;
+  });
+
+  list.innerHTML = trucks.map(t => `
+    <div class="truck-item${selectedTruck === t.id ? ' selected' : ''}" id="truck-${t.id}" onclick="selectTruck(${t.id})">
+      <div class="truck-avatar" style="background:${t.live ? 'var(--red)' : '#d0c4b8'}">
+        ${t.icon}
+        ${t.live ? '<div class="live-dot"></div>' : ''}
+      </div>
+      <div class="truck-details">
+        <div class="truck-name">${t.name}</div>
+        <div class="truck-sub">${t.desc}</div>
+        <div class="truck-tags">
+          <span class="tag ${t.live ? 'tag-live' : 'tag-away'}">${t.live ? '● Live' : '○ Offline'}</span>
+          <span class="tag tag-dist">${t.area.split(',')[0]}</span>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function filterTrucks(q) {
+  searchQuery = q;
+  renderList();
+}
+
+function setFilter(f, btn) {
+  activeFilter = f;
+  document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  renderList();
+}
+
+function openDriverModal() {
+  document.getElementById('driverModal').classList.add('show');
+}
+
+function closeDriverModal() {
+  document.getElementById('driverModal').classList.remove('show');
+  document.getElementById('gpsStatus').classList.remove('show');
+}
+
+function startBroadcast() {
+  const name = document.getElementById('driverName').value.trim() || 'My Truck';
+  document.getElementById('gpsStatus').classList.add('show');
+  showToast('📡 Broadcasting live as "' + name + '"!');
+
+  // Simulate this truck appearing on the map
+  const fakeTruck = {
+    id: 99, name: name, operator: 'You (driver)',
+    lat: -36.855 + (Math.random() - 0.5) * 0.05,
+    lng: 174.765 + (Math.random() - 0.5) * 0.05,
+    live: true, speed: '0 km/h', area: 'Auckland (live driver)',
+    ping: 'just now', icon: '🚚', desc: 'Broadcasting your current location'
+  };
+  if (!TRUCKS.find(t => t.id === 99)) TRUCKS.push(fakeTruck);
+  if (!markers[99]) addMarker(fakeTruck);
+  document.getElementById('liveCount').textContent = TRUCKS.filter(t => t.live).length;
+  renderList();
+
+  // Simulate truck movement every 5s (demo)
+  setInterval(() => {
+    const t = TRUCKS.find(x => x.id === 99);
+    if (!t) return;
+    t.lat += (Math.random() - 0.5) * 0.0008;
+    t.lng += (Math.random() - 0.5) * 0.0008;
+    t.ping = 'just now';
+    markers[99].setLatLng([t.lat, t.lng]);
+    if (selectedTruck === 99) {
+      document.getElementById('panelPing').textContent = 'just now';
+      map.panTo([t.lat, t.lng]);
+    }
+  }, 5000);
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+// Simulate live truck movement every 8 seconds
+setInterval(() => {
+  TRUCKS.filter(t => t.live && t.id !== 99).forEach(t => {
+    t.lat += (Math.random() - 0.5) * 0.0006;
+    t.lng += (Math.random() - 0.5) * 0.0006;
+    markers[t.id].setLatLng([t.lat, t.lng]);
+    if (selectedTruck === t.id) {
+      document.getElementById('panelPing').textContent = 'just now';
+      map.panTo([t.lat, t.lng]);
+    }
+  });
+  const now = new Date();
+  document.getElementById('lastUpdate').textContent =
+    'Last updated ' + now.toLocaleTimeString('en-NZ', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}, 8000);
+
+window.addEventListener('load', initMap);
+</script>
+</body>
+</html>
